@@ -14,6 +14,7 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
@@ -25,20 +26,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
+      # This action accepts SDK licenses itself.
+      # Do not run "yes | sdkmanager --licenses" separately.
+      - name: Setup Android SDK and Accept Licenses
         uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: ''
 
-      # IMPORTANT:
-      # Do not enable pipefail for "yes | sdkmanager --licenses".
-      # sdkmanager closes the input after accepting licenses, so "yes"
-      # can receive SIGPIPE (exit 141) even when sdkmanager succeeds.
-      - name: Accept Android SDK Licenses
-        shell: bash
-        run: |
-          set -e
-          yes | sdkmanager --licenses >/dev/null
-
-      - name: Install Android SDK Components
+      - name: Install Required Android SDK Packages
         shell: bash
         run: |
           set -e
@@ -52,7 +49,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Find Android Project
+      - name: Find and Validate Android Project
         id: project
         shell: bash
         run: |
@@ -63,25 +60,30 @@ jobs:
             -not -path '*/.gradle/*' | head -n 1)"
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found."
+            echo "::error::settings.gradle.kts not found. Upload project files to the repository."
             find . -maxdepth 5 -type f | sort | head -200
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
-          for required in \
-            build.gradle.kts \
-            app/build.gradle.kts \
-            app/src/main/AndroidManifest.xml; do
-            if [ ! -f "$PROJECT_DIR/$required" ]; then
-              echo "ERROR: Missing $required in $PROJECT_DIR"
+          REQUIRED_FILES=(
+            "build.gradle.kts"
+            "app/build.gradle.kts"
+            "app/src/main/AndroidManifest.xml"
+            "app/src/main/java/com/autotrxcopy/MainActivity.kt"
+            "app/src/main/java/com/autotrxcopy/SmsReceiver.kt"
+          )
+
+          for FILE in "${REQUIRED_FILES[@]}"; do
+            if [ ! -f "$PROJECT_DIR/$FILE" ]; then
+              echo "::error::Missing required file: $PROJECT_DIR/$FILE"
               exit 1
             fi
           done
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Android project folder: $PROJECT_DIR"
+          echo "Validated project directory: $PROJECT_DIR"
 
       - name: Build Debug APK
         working-directory: ${{ steps.project.outputs.project_dir }}
@@ -90,8 +92,13 @@ jobs:
       - name: Verify APK
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          set -e
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::APK was not generated."
+            exit 1
+          fi
+          ls -lh "$APK"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
