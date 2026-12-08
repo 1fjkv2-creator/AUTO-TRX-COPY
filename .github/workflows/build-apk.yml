@@ -25,21 +25,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Let this action install only its own command-line tools and accept licenses.
-      # Additional SDK packages are installed separately below.
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
-      - name: Install Android SDK components
+      # IMPORTANT:
+      # Do not enable pipefail for "yes | sdkmanager --licenses".
+      # sdkmanager closes the input after accepting licenses, so "yes"
+      # can receive SIGPIPE (exit 141) even when sdkmanager succeeds.
+      - name: Accept Android SDK Licenses
         shell: bash
         run: |
-          set -euo pipefail
-          echo "Android SDK root: ${ANDROID_SDK_ROOT}"
+          set -e
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
-          sdkmanager --list_installed
+
+      - name: Install Android SDK Components
+        shell: bash
+        run: |
+          set -e
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -51,16 +57,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SETTINGS_FILE="$(find . -type f -name settings.gradle.kts             -not -path '*/.git/*'             -not -path '*/.gradle/*' | head -n 1)"
+
+          SETTINGS_FILE="$(find . -type f -name settings.gradle.kts \
+            -not -path '*/.git/*' \
+            -not -path '*/.gradle/*' | head -n 1)"
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found in repository."
+            echo "ERROR: settings.gradle.kts not found."
             find . -maxdepth 5 -type f | sort | head -200
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          for required in build.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml; do
+
+          for required in \
+            build.gradle.kts \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml; do
             if [ ! -f "$PROJECT_DIR/$required" ]; then
               echo "ERROR: Missing $required in $PROJECT_DIR"
               exit 1
@@ -68,7 +81,7 @@ jobs:
           done
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Using Android project: $PROJECT_DIR"
+          echo "Android project folder: $PROJECT_DIR"
 
       - name: Build Debug APK
         working-directory: ${{ steps.project.outputs.project_dir }}
@@ -87,3 +100,4 @@ jobs:
           path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          
