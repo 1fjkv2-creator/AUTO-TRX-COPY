@@ -1,4 +1,4 @@
-name: Build AUTO TRX COPY APK
+name: AUTO TRX COPY APK Builder
 
 on:
   workflow_dispatch:
@@ -7,44 +7,56 @@ on:
       - main
       - master
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
 
-      - name: Set up Gradle
+      - name: Install Android SDK Packages
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Build Debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Verify Project Files
+        run: |
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
 
-      - name: Upload APK
+      - name: Build APK
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Check APK
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AUTO-TRX-COPY-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-:::
-
-**GitHub-এ বসানোর নিয়ম:**
-1. Repository খুলুন।
-2. `.github/workflows/` ফোল্ডার খুলুন।
-3. `build-apk.yml` তৈরি করুন।
-4. উপরের কোড Paste করে Commit করুন।
-5. Actions → Build AUTO TRX COPY APK → Run workflow।
-
-Build সফল হলে `AUTO-TRX-COPY-APK` Artifact পাবেন।
+          retention-days: 14
